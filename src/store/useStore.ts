@@ -355,45 +355,47 @@ export const useStore = create<AriseState>((set, get) => ({
       }
     },
 
-  toggleExercise: async (exerciseId: number, exerciseName?: string) => {
-    const db = useDb();
-    if (!db) return;
+  // src/store/useStore.ts
+toggleExercise: async (exerciseId: number | null, exerciseName?: string) => {
+  const db = useDb();
+  if (!db) return;
 
-    try {
-      if (!get().todayWorkout) {
-        await get().startWorkout();
-      }
-
-      if (exerciseId <= 0 && exerciseName) {
-        const found = get().todayExercises.find(e => e.exerciseName === exerciseName);
-        if (!found) return;
-        exerciseId = found.id;
-      }
-
-      const ex = get().todayExercises.find(e => e.id === exerciseId);
-      if (!ex) return;
-
-      const newStatus = ex.completed ? 0 : 1;
-      await db.runAsync('UPDATE exercise_logs SET completed = ? WHERE id = ?', newStatus, exerciseId);
-
-      const updatedExercises = get().todayExercises.map(e =>
-        e.id === exerciseId ? { ...e, completed: newStatus } : e
-      );
-      set({ todayExercises: updatedExercises });
-
-      const total = updatedExercises.length;
-      const done = updatedExercises.filter(e => e.completed).length;
-      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-
-      if (get().todayWorkout) {
-        await db.runAsync('UPDATE workouts SET completionPercentage = ? WHERE id = ?', pct, get().todayWorkout!.id);
-      }
-
-      await get().hydrate();
-    } catch (e) {
-      console.error('toggleExercise:', e);
+  try {
+    if (!get().todayWorkout) {
+      await get().startWorkout();
+      // Re-fetch from store AFTER startWorkout has hydrated
     }
-  },
+
+    // Always resolve by name from current state (post-hydrate)
+    let ex = get().todayExercises.find(e =>
+      exerciseName ? e.exerciseName === exerciseName : e.id === exerciseId
+    );
+    if (!ex) return;
+
+    const newStatus = ex.completed ? 0 : 1;
+    await db.runAsync('UPDATE exercise_logs SET completed = ? WHERE id = ?', newStatus, ex.id);
+
+    const updatedExercises = get().todayExercises.map(e =>
+      e.id === ex!.id ? { ...e, completed: newStatus } : e
+    );
+    set({ todayExercises: updatedExercises });
+
+    const total = updatedExercises.length;
+    const done = updatedExercises.filter(e => e.completed).length;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+    if (get().todayWorkout) {
+      await db.runAsync(
+        'UPDATE workouts SET completionPercentage = ? WHERE id = ?',
+        pct, get().todayWorkout!.id
+      );
+    }
+
+    await get().hydrate();
+  } catch (e) {
+    console.error('toggleExercise:', e);
+  }
+},
 
   completeWorkout: async (excused = false) => {
     const db = useDb();
